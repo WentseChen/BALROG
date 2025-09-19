@@ -42,6 +42,20 @@ We have provided some docker images. Please see the [relevant README](docker/REA
 We support running LLMs/VLMs locally using [vLLM](https://github.com/vllm-project/vllm). You can spin up a vLLM client and evaluate your agent on BALROG in the following way:
 
 ```bash
+vllm serve Qwen/Qwen2.5-3B-Instruct --port 8080
+
+python eval.py \
+  agent.type=cot \
+  agent.max_image_history=0 \
+  agent.max_cot_history=1 \
+  agent.max_text_history=1 \
+  eval.num_workers=32 \
+  client.client_name=vllm \
+  client.model_id=Qwen/Qwen2.5-3B-Instruct \
+  client.base_url=http://0.0.0.0:8080/v1
+```
+
+```bash
 pip install vllm numpy==1.23
 vllm serve meta-llama/Llama-3.2-1B-Instruct --port 8080
 

@@ -178,8 +178,8 @@ class EvaluatorManager:
             position (int): Position index for the progress bar.
         """
         seed = get_unique_seed(process_num=position)
-        random.seed(seed)
-        np.random.seed(seed)
+        # random.seed(seed)
+        # np.random.seed(seed)
 
         agent = agent_factory.create_agent()
         process_num = multiprocessing.current_process().name
@@ -260,9 +260,10 @@ class Evaluator:
         seed = self.config.envs.env_kwargs.seed
         if seed is None:
             seed = get_unique_seed(process_num=process_num, episode_idx=episode_idx)
-        random.seed(seed)
-        np.random.seed(seed)
+        # random.seed(seed)
+        # np.random.seed(seed)
         obs, info = env.reset(seed=seed)
+
         episode_log = {
             "task": task,
             "action_frequency": defaultdict(int),
@@ -305,8 +306,13 @@ class Evaluator:
             )
 
             action = None
+            all_num_tokens = []
+            
             for step in range(max_steps_per_episode):
                 response = agent.act(obs, prev_action=action)
+                
+                all_num_tokens.append(response.output_tokens)
+                
                 action = env.check_action_validity(response.completion)
                 reasoning = response.reasoning if hasattr(response, "reasoning") else ""
 
@@ -315,6 +321,15 @@ class Evaluator:
                 episode_log["output_tokens"] += response.output_tokens
 
                 obs, reward, terminated, truncated, info = env.step(action)
+                
+                if "achievements" in info:
+                    achievements_list = [
+                        key.replace("_", " ").title() for key, value in info["achievements"].items() if value == 0
+                    ]
+                    agent.prompt_builder.update_instruction_prompt(env.get_instruction_prompt(instructions=instructions, achievements=achievements_list))
+                else:
+                    agent.prompt_builder.update_instruction_prompt(env.get_instruction_prompt(instructions=instructions))
+                
                 done = terminated or truncated
 
                 episode_return += reward
@@ -356,6 +371,7 @@ class Evaluator:
                     pbar.set_postfix_str("DONE")
                     break
 
+
             if pbar.n < pbar.total:
                 pbar.update(pbar.total - pbar.n)
             if "done" not in episode_log:
@@ -370,6 +386,7 @@ class Evaluator:
             episode_log["seed"] = seed
             episode_log["agent"] = OmegaConf.to_container(self.config.agent, resolve=True)
             episode_log["client"] = OmegaConf.to_container(self.config.client, resolve=True)
+            episode_log["all_num_tokens"] = all_num_tokens
 
             # Save the episode_log to a JSON file
             json_filename = os.path.join(

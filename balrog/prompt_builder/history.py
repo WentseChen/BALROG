@@ -32,7 +32,7 @@ class HistoryPromptBuilder:
         self.max_image_history = max_image_history
         self.max_history = max(max_text_history, max_image_history)
         self.system_prompt = system_prompt
-        self._events = deque(maxlen=self.max_history * 2)  # Stores observations and actions
+        self._events = deque(maxlen=self.max_history * 2 + 1)  # Stores observations and actions
         self._last_short_term_obs = None  # To store the latest short-term observation
         self.previous_reasoning = None
         self.max_cot_history = max_cot_history
@@ -76,7 +76,7 @@ class HistoryPromptBuilder:
         """Clear the event history."""
         self._events.clear()
 
-    def get_prompt(self, icl_episodes=False) -> List[Message]:
+    def get_prompt(self, icl_episodes=False, info=None) -> List[Message]:
         """Generate a list of Message objects representing the prompt.
 
         Returns:
@@ -85,13 +85,13 @@ class HistoryPromptBuilder:
         messages = []
 
         if self.system_prompt and not icl_episodes:
-            messages.append(Message(role="user", content=self.system_prompt))
+            messages.append(Message(role="system", content=self.system_prompt))
 
         # Determine which text observations to include
         text_needed = self.max_text_history
         for event in reversed(self._events):
             if event["type"] == "observation":
-                if text_needed > 0 and event.get("text") is not None:
+                if text_needed >= 0 and event.get("text") is not None:
                     event["include_text"] = True
                     text_needed -= 1
                 else:

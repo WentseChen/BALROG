@@ -10,6 +10,8 @@ from pathlib import Path
 import google.generativeai as genai
 import openai
 
+import numpy as np
+
 
 def collect_and_summarize_results(output_dir):
     """Collect and summarize results from JSON files in the output directory.
@@ -34,7 +36,38 @@ def collect_and_summarize_results(output_dir):
                     with open(json_filepath, "r") as f:
                         episode_log = json.load(f)
                         results_summaries[env_name].append(episode_log)
-
+                        
+    # get variance of response length
+    all_num_output_tokens = []
+    for env_name in results_summaries:
+        for episode_log in results_summaries[env_name]:
+            num_output_tokens = episode_log["all_num_tokens"]
+            all_num_output_tokens.append(num_output_tokens)
+    max_steps = max(len(num_tokens) for num_tokens in all_num_output_tokens)
+    
+    all_idle_ratios = []
+    all_idle_ratios_full = []
+    for step in range(max_steps):
+        step_num_tokens = [num_tokens[step] for num_tokens in all_num_output_tokens if len(num_tokens) > step]
+        step_num_tokens = np.array(step_num_tokens)
+        idle_ratio = (max(step_num_tokens) - step_num_tokens).sum() / max(step_num_tokens) / len(step_num_tokens)
+        all_idle_ratios.append(idle_ratio)
+        if len(step_num_tokens) == len(all_num_output_tokens):
+            all_idle_ratios_full.append(idle_ratio)
+    mean_response_length = np.mean([np.mean(num_tokens) for num_tokens in all_num_output_tokens])
+            
+    # print("Avg. idle ratios per step (only full runs):", np.mean(all_idle_ratios_full))
+    # print("Avg. idle ratios per step (all runs):", np.mean(all_idle_ratios))
+    
+    # get variance of trajectory length
+    all_episode_lens = []
+    for env_name, episodes in results_summaries.items():
+        for episode_log in episodes:
+            episode_len = episode_log.get("num_steps", 0)
+            all_episode_lens.append(episode_len)
+    traj_idle_ratio = 1 - np.mean(np.array(all_episode_lens)) / max(all_episode_lens) 
+    # print("Trajectory length idle ratio:", traj_idle_ratio)
+    
     # Summarize results per environment and overall
     overall_total_input_tokens = 0
     overall_total_output_tokens = 0
@@ -130,7 +163,30 @@ def collect_and_summarize_results(output_dir):
         overall_avg_progression = 0.0
         overall_std_error = 0.0
 
+    # create a my_result dict for easy access
+    output_environment_name = ""
+    output_scenario_name = ""
+    for env_name, episodes in results_summaries.items():
+        for episode_log in episodes:
+            output_environment_name = env_name
+            output_scenario_name = episode_log.get("task")
+            break
+    my_result = {
+        "avg_reward": 100 * overall_avg_progression,
+        "std_reward": overall_std_error,
+        "avg_response_len": mean_response_length,
+        "avg_traj_len": np.mean(np.array(all_episode_lens)),
+        "env_name": output_environment_name,
+        "scenario_name": output_scenario_name,
+        "response_idle_ratio": np.mean(all_idle_ratios),
+        "trajectory_idle_ratio": traj_idle_ratio,
+        "response_idle_ratio_full": np.mean(all_idle_ratios_full),
+        "memory_length": agent_config.get("max_text_history", None) if agent_config else None,
+        "model_name": client_config.get("model_id", None) if client_config else None,
+    }
+
     summary = {
+        "results": my_result,
         "average_progress": 100 * overall_avg_progression,
         "standard_error": overall_std_error,
         "environments": overall_env_summaries,
